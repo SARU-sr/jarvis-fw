@@ -1,0 +1,71 @@
+name: Compilar Jarvis
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.5.3
+    steps:
+      - name: Descargar el codigo de LAFVIN
+        uses: actions/checkout@v4
+        with:
+          repository: lafvintech/LAFVIN-AI-Chatbot
+          ref: b5b70fdd4358e29603a8ec6fe3f83ccac458b1e5
+      - name: Aplicar cambios de Jarvis
+        working-directory: xiaozhi-esp32-main
+        shell: bash
+        run: |
+          cat > ../cambios.py <<'FIN'
+          import pathlib, re
+          def cambia(ruta, viejo, nuevo):
+              p = pathlib.Path(ruta); s = p.read_text(encoding="utf-8")
+              assert s.count(viejo) == 1, f"No se encontro en {ruta}: {viejo[:50]}"
+              p.write_text(s.replace(viejo, nuevo), encoding="utf-8")
+          f = "main/mcp_server.cc"
+          cambia(f, 'AddUserOnlyTool("self.screen.preview_image", "Preview an image on the screen",',
+                 'AddTool("self.screen.preview_image", "Show a PNG image from a URL on the device screen. '
+                 'Use it when the user asks to see a picture, with the exact URL returned by the buscar_imagen tool.",')
+          p = pathlib.Path(f); s = p.read_text(encoding="utf-8")
+          i = s.index('AddTool("self.screen.preview_image"')
+          a = s.index("size_t content_length = http->GetBodyLength();", i)
+          fin = "http->Close();"
+          b = s.index(fin, a) + len(fin)
+          nuevo = """std::string body = http->ReadAll();
+                          http->Close();
+                          if (body.empty() || body.size() > 1024 * 1024) {
+                              throw std::runtime_error("Invalid image size: " + url);
+                          }
+                          size_t content_length = body.size();
+                          char* data = (char*)heap_caps_malloc(content_length, MALLOC_CAP_8BIT);
+                          if (data == nullptr) {
+                              throw std::runtime_error("Failed to allocate memory for image: " + url);
+                          }
+                          memcpy(data, body.data(), content_length);"""
+          p.write_text(s[:a] + nuevo + s[b:], encoding="utf-8")
+          cambia("main/boards/lafvin-aichatbot/config.json", "CONFIG_LANGUAGE_EN_US=y", "CONFIG_LANGUAGE_ES_ES=y")
+          n = 0
+          for h in pathlib.Path("main/display").rglob("*.h"):
+              s = h.read_text(encoding="utf-8")
+              s, k = re.subn(r"(#define\s+PREVIEW_IMAGE_DURATION_MS\s+)\d+", r"\g<1>15000", s)
+              if k:
+                  h.write_text(s, encoding="utf-8"); n += k
+          assert n >= 1, "No se encontro la duracion de la imagen"
+          print("Cambios aplicados")
+          FIN
+          python ../cambios.py
+      - name: Compilar
+        working-directory: xiaozhi-esp32-main
+        shell: bash
+        run: |
+          source $IDF_PATH/export.sh
+          python scripts/release.py lafvin-aichatbot --name lafvin-aichatbot
+      - name: Guardar firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-jarvis
+          path: xiaozhi-esp32-main/build/xiaozhi.bin
+          if-no-files-found: error

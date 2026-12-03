@@ -63,6 +63,12 @@ jobs:
                           auto* luz = Board::GetInstance().GetBacklight();
                           if (luz) luz->SetBrightness(0);
                           vTaskDelay(pdMS_TO_TICKS(300));
+                          // Dejar la luz de la pantalla apagada y fija durante el reposo profundo
+                          gpio_reset_pin(GPIO_NUM_42);
+                          gpio_set_direction(GPIO_NUM_42, GPIO_MODE_OUTPUT);
+                          gpio_set_level(GPIO_NUM_42, 0);
+                          gpio_hold_en(GPIO_NUM_42);
+                          gpio_deep_sleep_hold_en();
                           esp_sleep_enable_ext0_wakeup(GPIO_NUM_0, 0);
                           esp_deep_sleep_start();
                       });
@@ -183,6 +189,9 @@ jobs:
                       SetDeviceState(kDeviceStateConnecting);
                       // Schedule to let the state change be processed first (UI update),
                       // then continue with OpenAudioChannel which may block for ~1 second""")
+
+          # Al arrancar, soltar la luz de la pantalla que quedo retenida durante el reposo profundo
+          cambia("main/main.cc", "    // Initialize NVS flash for WiFi configuration\n", "    gpio_deep_sleep_hold_dis();\n    gpio_hold_dis(GPIO_NUM_42);\n\n    // Initialize NVS flash for WiFi configuration\n")
 
           n = 0
           for h in pathlib.Path("main/display").rglob("*.h"):

@@ -175,11 +175,6 @@ jobs:
                       });
           #endif // CONFIG_LV_USE_SNAPSHOT""")
 
-          # Al terminar de hablar vuelve a reposo (hay que decir "Jarvis" otra vez)
-          cambia("main/application.cc", """                        if (listening_mode_ == kListeningModeManualStop) {
-                                      SetDeviceState(kDeviceStateIdle);""", """                        if (true) {
-                                      SetDeviceState(kDeviceStateIdle);""")
-
           # Si el canal sigue abierto en reposo, "Jarvis" debe iniciar igualmente una nueva escucha
           cambia("main/application.cc", """        if (!protocol_->IsAudioChannelOpened()) {
                       SetDeviceState(kDeviceStateConnecting);
@@ -199,10 +194,10 @@ jobs:
           print("Cambios aplicados")
 
           # --- Mejoras extra ---
-          # 1) Pantalla: se apaga tras 2 minutos en reposo y se enciende al hablarle (Jarvis sigue escuchando)
+          # 1) Pantalla: se apaga tras 2 minutos sin interaccion y se enciende al hablarle (Jarvis sigue escuchando)
           cambia("main/application.cc", '#include "application.h"\n', '#include "application.h"\n#include "backlight.h"\n')
           cambia("main/application.cc", "            clock_ticks_++;\n", """            clock_ticks_++;
-                      if (clock_ticks_ == 120 && GetDeviceState() == kDeviceStateIdle) {
+                      if (clock_ticks_ == 120 && (GetDeviceState() == kDeviceStateIdle || GetDeviceState() == kDeviceStateListening)) {
                           if (auto* luz = Board::GetInstance().GetBacklight()) luz->SetBrightness(0);
                       }
           """)

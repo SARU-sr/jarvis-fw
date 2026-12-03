@@ -180,6 +180,15 @@ jobs:
                                       SetDeviceState(kDeviceStateIdle);""", """                        if (true) {
                                       SetDeviceState(kDeviceStateIdle);""")
 
+          # Si el canal sigue abierto en reposo, "Jarvis" debe iniciar igualmente una nueva escucha
+          cambia("main/application.cc", """        if (!protocol_->IsAudioChannelOpened()) {
+                      SetDeviceState(kDeviceStateConnecting);
+                      // Schedule to let the state change be processed first (UI update),
+                      // then continue with OpenAudioChannel which may block for ~1 second""", """        if (true) {
+                      SetDeviceState(kDeviceStateConnecting);
+                      // Schedule to let the state change be processed first (UI update),
+                      // then continue with OpenAudioChannel which may block for ~1 second""")
+
           n = 0
           for h in pathlib.Path("main/display").rglob("*.h"):
               s = h.read_text(encoding="utf-8")

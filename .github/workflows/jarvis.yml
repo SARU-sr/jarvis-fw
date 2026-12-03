@@ -1,4 +1,4 @@
-name: Compilar Jarvis
+name: Compilar Jarvis mejorado
 on:
   push:
   workflow_dispatch:
@@ -47,6 +47,31 @@ jobs:
                           memcpy(data, body.data(), content_length);"""
           p.write_text(s[:a] + nuevo + s[b:], encoding="utf-8")
           cambia("main/boards/lafvin-aichatbot/config.json", "CONFIG_LANGUAGE_EN_US=y", "CONFIG_LANGUAGE_ES_ES=y")
+          # Sin AEC el modo de escucha es "auto stop": al terminar de responder vuelve a reposo y espera "Jarvis"
+          cambia("main/boards/lafvin-aichatbot/config.json", '"CONFIG_USE_DEVICE_AEC=y",\n                ', "")
+          # Herramienta "apagar": pantalla off + deep sleep; se despierta con el boton BOOT
+          cambia("main/mcp_server.cc", "#include <esp_log.h>\n", "#include <esp_log.h>\n#include <esp_sleep.h>\n#include <driver/gpio.h>\n#include \"backlight.h\"\n")
+          cambia("main/mcp_server.cc", "    // Firmware upgrade\n", """    AddTool("self.system.apagar",
+                  "Turn the device off (deep sleep) when the user says 'apagate', 'apágate', 'apaga', 'turn off' or asks to shut down. "
+                  "Say a short goodbye first. The device turns off 4 seconds later and the user turns it on by pressing the BOOT button.",
+                  PropertyList(),
+                  [this](const PropertyList& properties) -> ReturnValue {
+                      auto& app = Application::GetInstance();
+                      app.Schedule([]() {
+                          ESP_LOGW(TAG, "Apagando por peticion del usuario");
+                          vTaskDelay(pdMS_TO_TICKS(4000));
+                          auto* luz = Board::GetInstance().GetBacklight();
+                          if (luz) luz->SetBrightness(0);
+                          vTaskDelay(pdMS_TO_TICKS(300));
+                          esp_sleep_enable_ext0_wakeup(GPIO_NUM_0, 0);
+                          esp_deep_sleep_start();
+                      });
+                      return true;
+                  });
+
+              // Firmware upgrade
+          """)
+
           n = 0
           for h in pathlib.Path("main/display").rglob("*.h"):
               s = h.read_text(encoding="utf-8")
@@ -55,6 +80,20 @@ jobs:
                   h.write_text(s, encoding="utf-8"); n += k
           assert n >= 1, "No se encontro la duracion de la imagen"
           print("Cambios aplicados")
+
+          # --- Mejoras extra ---
+          # 1) Pantalla: se apaga tras 2 minutos en reposo y se enciende al hablarle (Jarvis sigue escuchando)
+          cambia("main/application.cc", '#include "application.h"\n', '#include "application.h"\n#include "backlight.h"\n')
+          cambia("main/application.cc", "            clock_ticks_++;\n", """            clock_ticks_++;
+                      if (clock_ticks_ == 120 && GetDeviceState() == kDeviceStateIdle) {
+                          if (auto* luz = Board::GetInstance().GetBacklight()) luz->SetBrightness(0);
+                      }
+          """)
+          cambia("main/application.cc", "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n",
+                 "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n    if (auto* luz = Board::GetInstance().GetBacklight()) luz->RestoreBrightness();\n")
+          # 2) No instalar actualizaciones automaticas del fabricante (no pisan este firmware)
+          cambia("main/application.cc", "if (ota_->HasNewVersion()) {", "if (false && ota_->HasNewVersion()) {")
+
           FIN
           python ../cambios.py
       - name: Compilar
@@ -66,6 +105,6 @@ jobs:
       - name: Guardar firmware
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-jarvis
+          name: firmware-jarvis-mejorado
           path: xiaozhi-esp32-main/build/xiaozhi.bin
           if-no-files-found: error

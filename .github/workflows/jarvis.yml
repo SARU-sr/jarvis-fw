@@ -100,15 +100,20 @@ jobs:
                           auto descarga = [](const std::string& u) -> std::string {
                               auto http = Board::GetInstance().GetNetwork()->CreateHttp(3);
                               http->SetHeader("User-Agent", "JarvisESP32/1.0 (asistente personal)");
+                              http->SetHeader("Connection", "close");
+                              http->SetHeader("Accept-Encoding", "identity");
+                              ESP_LOGI(TAG, "foto: GET %s", u.c_str());
                               if (!http->Open("GET", u)) {
                                   throw std::runtime_error("Failed to open URL: " + u);
                               }
                               int codigo = http->GetStatusCode();
+                              ESP_LOGI(TAG, "foto: status=%d", codigo);
                               if (codigo != 200) {
                                   throw std::runtime_error("Unexpected status code: " + std::to_string(codigo));
                               }
                               std::string cuerpo = http->ReadAll();
                               http->Close();
+                              ESP_LOGI(TAG, "foto: recibidos %d bytes", (int)cuerpo.size());
                               return cuerpo;
                           };
 
@@ -152,6 +157,11 @@ jobs:
                           return std::string("Listo, la foto ya esta en la pantalla");
                       });
           #endif // CONFIG_LV_USE_SNAPSHOT""")
+
+          # Al terminar de hablar vuelve a reposo (hay que decir "Jarvis" otra vez)
+          cambia("main/application.cc", """                        if (listening_mode_ == kListeningModeManualStop) {
+                                      SetDeviceState(kDeviceStateIdle);""", """                        if (true) {
+                                      SetDeviceState(kDeviceStateIdle);""")
 
           n = 0
           for h in pathlib.Path("main/display").rglob("*.h"):

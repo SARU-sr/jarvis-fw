@@ -72,6 +72,87 @@ jobs:
               // Firmware upgrade
           """)
 
+          # Herramienta "mostrar_foto": el propio Jarvis busca la foto (Wikipedia) y la muestra, sin depender de la PC
+          cambia("main/mcp_server.cc", "            });\n#endif // CONFIG_LV_USE_SNAPSHOT", """            });
+
+                  AddTool("self.screen.mostrar_foto",
+                      "Search a photo of a person, place, animal or thing and show it on the device screen. "
+                      "Use it whenever the user asks to see a picture or photo of something. The argument tema is what to look for, in Spanish.",
+                      PropertyList({
+                          Property("tema", kPropertyTypeString)
+                      }),
+                      [display](const PropertyList& properties) -> ReturnValue {
+                          auto tema = properties["tema"].value<std::string>();
+                          auto codifica = [](const std::string& s) {
+                              static const char* hex = "0123456789ABCDEF";
+                              std::string r;
+                              for (unsigned char c : s) {
+                                  if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_' || c == '.' || c == '~') {
+                                      r += (char)c;
+                                  } else {
+                                      r += '%';
+                                      r += hex[c >> 4];
+                                      r += hex[c & 15];
+                                  }
+                              }
+                              return r;
+                          };
+                          auto descarga = [](const std::string& u) -> std::string {
+                              auto http = Board::GetInstance().GetNetwork()->CreateHttp(3);
+                              http->SetHeader("User-Agent", "JarvisESP32/1.0 (asistente personal)");
+                              if (!http->Open("GET", u)) {
+                                  throw std::runtime_error("Failed to open URL: " + u);
+                              }
+                              int codigo = http->GetStatusCode();
+                              if (codigo != 200) {
+                                  throw std::runtime_error("Unexpected status code: " + std::to_string(codigo));
+                              }
+                              std::string cuerpo = http->ReadAll();
+                              http->Close();
+                              return cuerpo;
+                          };
+
+                          std::string api = "https://es.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrlimit=5"
+                                            "&prop=pageimages&piprop=thumbnail&pithumbsize=600&gsrsearch=" + codifica(tema);
+                          std::string respuesta = descarga(api);
+                          cJSON* raiz = cJSON_Parse(respuesta.c_str());
+                          if (raiz == nullptr) {
+                              throw std::runtime_error("Invalid search response");
+                          }
+                          std::string origen;
+                          int mejor = 1000;
+                          cJSON* paginas = cJSON_GetObjectItem(cJSON_GetObjectItem(raiz, "query"), "pages");
+                          cJSON* pagina = nullptr;
+                          cJSON_ArrayForEach(pagina, paginas) {
+                              cJSON* fuente = cJSON_GetObjectItem(cJSON_GetObjectItem(pagina, "thumbnail"), "source");
+                              cJSON* indice = cJSON_GetObjectItem(pagina, "index");
+                              int orden = cJSON_IsNumber(indice) ? indice->valueint : 999;
+                              if (cJSON_IsString(fuente) && orden < mejor) {
+                                  mejor = orden;
+                                  origen = fuente->valuestring;
+                              }
+                          }
+                          cJSON_Delete(raiz);
+                          if (origen.empty()) {
+                              return std::string("No encontre una foto de ") + tema;
+                          }
+
+                          std::string url = "https://wsrv.nl/?w=300&h=200&fit=inside&output=png&url=" + codifica(origen);
+                          std::string imagen = descarga(url);
+                          if (imagen.empty() || imagen.size() > 1024 * 1024) {
+                              throw std::runtime_error("Invalid image size");
+                          }
+                          char* data = (char*)heap_caps_malloc(imagen.size(), MALLOC_CAP_8BIT);
+                          if (data == nullptr) {
+                              throw std::runtime_error("Failed to allocate memory for image");
+                          }
+                          memcpy(data, imagen.data(), imagen.size());
+                          auto image = std::make_unique<LvglAllocatedImage>(data, imagen.size());
+                          display->SetPreviewImage(std::move(image));
+                          return std::string("Listo, la foto ya esta en la pantalla");
+                      });
+          #endif // CONFIG_LV_USE_SNAPSHOT""")
+
           n = 0
           for h in pathlib.Path("main/display").rglob("*.h"):
               s = h.read_text(encoding="utf-8")

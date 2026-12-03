@@ -50,7 +50,7 @@ jobs:
           # Sin AEC el modo de escucha es "auto stop": al terminar de responder vuelve a reposo y espera "Jarvis"
           cambia("main/boards/lafvin-aichatbot/config.json", '"CONFIG_USE_DEVICE_AEC=y",\n                ', "")
           # Herramienta "apagar": pantalla off + deep sleep; se despierta con el boton BOOT
-          cambia("main/mcp_server.cc", "#include <esp_log.h>\n", "#include <esp_log.h>\n#include <esp_sleep.h>\n#include <driver/gpio.h>\n#include \"backlight.h\"\n")
+          cambia("main/mcp_server.cc", "#include <esp_log.h>\n", "#include <esp_log.h>\n#include <esp_sleep.h>\n#include <esp_timer.h>\n#include <driver/gpio.h>\n#include \"backlight.h\"\n")
           cambia("main/mcp_server.cc", "    // Firmware upgrade\n", """    AddTool("self.system.apagar",
                   "Turn the device off (deep sleep) when the user says 'apagate', 'apágate', 'apaga', 'turn off' or asks to shut down. "
                   "Say a short goodbye first. The device turns off 4 seconds later and the user turns it on by pressing the BOOT button.",
@@ -111,7 +111,24 @@ jobs:
                               if (codigo != 200) {
                                   throw std::runtime_error("Unexpected status code: " + std::to_string(codigo));
                               }
-                              std::string cuerpo = http->ReadAll();
+                              std::string cuerpo;
+                              size_t largo = http->GetBodyLength();
+                              ESP_LOGI(TAG, "foto: largo anunciado=%d", (int)largo);
+                              if (largo > 0 && largo <= 1024 * 1024) {
+                                  cuerpo.resize(largo);
+                                  size_t leidos = 0;
+                                  int64_t inicio = esp_timer_get_time();
+                                  while (leidos < largo && esp_timer_get_time() - inicio < 25000000) {
+                                      int n = http->Read(&cuerpo[0] + leidos, largo - leidos);
+                                      if (n <= 0) {
+                                          break;
+                                      }
+                                      leidos += n;
+                                  }
+                                  cuerpo.resize(leidos);
+                              } else {
+                                  cuerpo = http->ReadAll();
+                              }
                               http->Close();
                               ESP_LOGI(TAG, "foto: recibidos %d bytes", (int)cuerpo.size());
                               return cuerpo;

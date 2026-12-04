@@ -82,7 +82,7 @@ jobs:
           cambia("main/mcp_server.cc", "            });\n#endif // CONFIG_LV_USE_SNAPSHOT", """            });
 
                   AddTool("self.screen.mostrar_foto",
-                      "Search a photo of a person, place, animal or thing and show it on the device screen. "
+                      "Search a photo of a person, place, animal or thing and show it full screen on the device. "
                       "Use it whenever the user asks to see a picture or photo of something. The argument tema is what to look for, in Spanish.",
                       PropertyList({
                           Property("tema", kPropertyTypeString)
@@ -162,10 +162,28 @@ jobs:
                           }
                           cJSON_Delete(raiz);
                           if (origen.empty()) {
+                              // Si Wikipedia no tiene foto, buscar en Openverse (millones de fotos libres, sin clave)
+                              try {
+                                  std::string otra = descarga("https://api.openverse.org/v1/images/?page_size=5&mature=false&q=" + codifica(tema));
+                                  cJSON* raiz2 = cJSON_Parse(otra.c_str());
+                                  cJSON* resultados = cJSON_GetObjectItem(raiz2, "results");
+                                  cJSON* item = nullptr;
+                                  cJSON_ArrayForEach(item, resultados) {
+                                      cJSON* mini = cJSON_GetObjectItem(item, "thumbnail");
+                                      if (origen.empty() && cJSON_IsString(mini)) {
+                                          origen = mini->valuestring;
+                                      }
+                                  }
+                                  cJSON_Delete(raiz2);
+                              } catch (const std::exception& e) {
+                                  ESP_LOGW(TAG, "foto: Openverse fallo: %s", e.what());
+                              }
+                          }
+                          if (origen.empty()) {
                               return std::string("No encontre una foto de ") + tema;
                           }
 
-                          std::string url = "https://wsrv.nl/?w=300&h=200&fit=inside&output=png&url=" + codifica(origen);
+                          std::string url = "https://wsrv.nl/?w=" + std::to_string(display->width()) + "&h=" + std::to_string(display->height()) + "&fit=cover&output=png&url=" + codifica(origen);
                           std::string imagen = descarga(url);
                           if (imagen.empty() || imagen.size() > 1024 * 1024) {
                               throw std::runtime_error("Invalid image size");
@@ -192,6 +210,14 @@ jobs:
 
           # Al arrancar, soltar la luz de la pantalla que quedo retenida durante el reposo profundo
           cambia("main/main.cc", "    // Initialize NVS flash for WiFi configuration\n", "    gpio_deep_sleep_hold_dis();\n    gpio_hold_dis(GPIO_NUM_42);\n\n    // Initialize NVS flash for WiFi configuration\n")
+
+          # Imagenes a pantalla completa
+          cambia("main/display/lcd_display.cc", "lv_obj_set_size(preview_image_, width_ / 2, height_ / 2);", "lv_obj_set_size(preview_image_, width_, height_);")
+          cambia("main/display/lcd_display.cc", "lv_image_set_scale(preview_image_, 128 * width_ / img_dsc->header.w);", """{
+                      int zw = 256 * width_ / img_dsc->header.w;
+                      int zh = 256 * height_ / img_dsc->header.h;
+                      lv_image_set_scale(preview_image_, zw < zh ? zw : zh);
+                  }""")
 
           n = 0
           for h in pathlib.Path("main/display").rglob("*.h"):

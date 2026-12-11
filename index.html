@@ -109,6 +109,10 @@ ol.pasos{padding-left:1.2rem;margin:8px 0}ol.pasos li{margin-bottom:6px}
     <div><label for="ota">Actualizaciones del fabricante</label>
       <select id="ota"><option value="1">Desactivadas (no pisan tu firmware)</option><option value="0">Activadas</option></select></div>
   </div>
+  <div class="box"><h2>Servidor propio (opcional)</h2>
+    <label for="srv">Dirección OTA de tu servidor</label>
+    <input type="text" id="srv" placeholder="http://192.168.1.25:8003/xiaozhi/ota/">
+    <p class="hint">Déjalo vacío para seguir usando xiaozhi.me. Si instalaste tu propio servidor en la PC, escribe aquí la IP de tu PC con el puerto 8003 y termina con /. La placa y la PC deben estar en la misma red WiFi.</p></div>
   <div class="box"><h2>Personalidad (rol del agente)</h2>
     <div class="grid">
       <div><label for="p-nombre">Nombre</label><input type="text" id="p-nombre"></div>
@@ -157,6 +161,8 @@ const HERR = [
  ["buscar_en_web","Buscar en internet (varias páginas y lee los resultados)"],
  ["buscar_informacion","Buscar datos rápidos (Wikipedia)"],
  ["buscar_noticias","Leer noticias"],
+ ["leer_pagina","Leer cualquier página de internet por su dirección"],
+ ["info_pc","Datos de la PC (memoria, disco)"],
  ["buscar_en_pagina","Buscar dentro de YouTube, Spotify u otro sitio"],
  ["crear_documento","Crear Word, PowerPoint y Excel"],
  ["buscar_archivo","Buscar archivos en la PC"],
@@ -180,7 +186,7 @@ const PLANT = {
  pausa:{nombre:"pausar musica",frases:"pausa la música",tipo:"tecla",valor:"pausar_o_reanudar",respuesta:"Listo"}
 };
 const PRED = {comandos:[PLANT.yt,PLANT.gmail], herramientas:{}, apagar:120, foto:15, idioma:"ES_ES", sens:"DET_MODE_90", ota:"1",
-  nombre:"Jarvis", saludo:"Hola, ¿en qué puedo ayudarte?", estilo:"claro, amable y breve", trato:""};
+  srv:"", nombre:"Jarvis", saludo:"Hola, ¿en qué puedo ayudarte?", estilo:"claro, amable y breve", trato:""};
 let E = JSON.parse(JSON.stringify(PRED));
 try{const g=localStorage.getItem("jarvis-studio"); if(g) E={...E,...JSON.parse(g)};}catch(e){}
 const $=id=>document.getElementById(id);
@@ -229,9 +235,9 @@ function pintarTools(){const c=$("lista-tools");c.innerHTML="";
 function mm(s){return s===0?"nunca":(s<60?s+" s":(s/60).toFixed(s%60?1:0).replace(".",",")+" min");}
 function ajustes(){
   $("apagar").value=E.apagar;$("foto").value=E.foto;$("idioma").value=E.idioma;$("sens").value=E.sens;$("ota").value=E.ota;
-  $("p-nombre").value=E.nombre;$("p-saludo").value=E.saludo;$("p-estilo").value=E.estilo;$("p-trato").value=E.trato;
+  $("srv").value=E.srv;$("p-nombre").value=E.nombre;$("p-saludo").value=E.saludo;$("p-estilo").value=E.estilo;$("p-trato").value=E.trato;
   const v=()=>{$("apagar-v").textContent=mm(+E.apagar);$("foto-v").textContent=E.foto+" s";rolBase();};
-  [["apagar","apagar",1],["foto","foto",1],["idioma","idioma"],["sens","sens"],["ota","ota"],["p-nombre","nombre"],["p-saludo","saludo"],["p-estilo","estilo"],["p-trato","trato"]].forEach(([id,k,num])=>{
+  [["apagar","apagar",1],["foto","foto",1],["idioma","idioma"],["sens","sens"],["ota","ota"],["srv","srv"],["p-nombre","nombre"],["p-saludo","saludo"],["p-estilo","estilo"],["p-trato","trato"]].forEach(([id,k,num])=>{
     $(id).oninput=()=>{E[k]=num?+$(id).value:$(id).value;guardar();v();};});v();}
 function rolBase(){const t=E.trato.trim();
   $("rol-base").textContent=`Eres ${E.nombre||"Jarvis"}, un asistente de voz en español latino. Tu estilo es ${E.estilo}.
@@ -242,7 +248,7 @@ Si te piden algo en la computadora (documentos, archivos, música, búsquedas), 
 
 function salidas(){
   const pc={version:1,herramientas:E.herramientas,comandos:limpios()};
-  const fw={idioma:E.idioma,pantalla_apagar_seg:+E.apagar,sensibilidad:E.sens,foto_ms:E.foto*1000,ota_off:E.ota==="1"};
+  const fw={idioma:E.idioma,pantalla_apagar_seg:+E.apagar,sensibilidad:E.sens,foto_ms:E.foto*1000,ota_off:E.ota==="1"};if((E.srv||"").trim())fw.servidor_ota=E.srv.trim();
   $("out-pc").textContent=JSON.stringify(pc,null,2);$("out-fw").textContent=JSON.stringify(fw,null,2);}
 document.addEventListener("click",ev=>{const b=ev.target.closest("[data-copiar]");if(!b)return;
   const pre=$(b.dataset.copiar),txt=pre.textContent,old=b.textContent;
@@ -254,7 +260,7 @@ $("btn-imp").onclick=()=>{const m=$("imp-msg");try{const j=JSON.parse($("importa
   if(j.herramientas&&typeof j.herramientas==="object"){E.herramientas=j.herramientas;n++;}
   if("pantalla_apagar_seg" in j){E.apagar=+j.pantalla_apagar_seg;n++;}
   if("foto_ms" in j){E.foto=Math.round(+j.foto_ms/1000);n++;}
-  if(j.idioma){E.idioma=j.idioma;n++;} if(j.sensibilidad){E.sens=j.sensibilidad;n++;} if("ota_off" in j){E.ota=j.ota_off?"1":"0";n++;}
+  if(j.servidor_ota){E.srv=j.servidor_ota;n++;} if(j.idioma){E.idioma=j.idioma;n++;} if(j.sensibilidad){E.sens=j.sensibilidad;n++;} if("ota_off" in j){E.ota=j.ota_off?"1":"0";n++;}
   guardar();pintarCmds();pintarTools();ajustes();salidas();m.textContent=n?"Cargado.":"No encontré valores conocidos.";m.className="hint "+(n?"ok":"warn");}
   catch(e){m.textContent="Eso no es un JSON válido.";m.className="hint warn";}};
 

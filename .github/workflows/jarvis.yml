@@ -1,4 +1,4 @@
-name: Compilar Jarvis mejorado
+name: Compilar Jarvis Studio
 on:
   push:
   workflow_dispatch:
@@ -10,17 +10,33 @@ jobs:
     container:
       image: espressif/idf:v5.5.3
     steps:
+      - name: Descargar tus ajustes
+        uses: actions/checkout@v4
+        with:
+          path: ajustes
       - name: Descargar el codigo de LAFVIN
         uses: actions/checkout@v4
         with:
           repository: lafvintech/LAFVIN-AI-Chatbot
           ref: b5b70fdd4358e29603a8ec6fe3f83ccac458b1e5
+          path: lafvin
       - name: Aplicar cambios de Jarvis
-        working-directory: xiaozhi-esp32-main
+        working-directory: lafvin/xiaozhi-esp32-main
         shell: bash
         run: |
           cat > ../cambios.py <<'FIN'
-          import pathlib, re
+          import pathlib, re, json
+          # ===== AJUSTES: se leen de jarvis_settings.json (lo genera la pagina Jarvis Studio) =====
+          _PRED = {"idioma": "ES_ES", "pantalla_apagar_seg": 120, "sensibilidad": "DET_MODE_90", "foto_ms": 15000, "ota_off": True, "servidor_ota": "", "pin_bocina": 0, "bocina_activo_bajo": True}
+          try:
+              S = {**_PRED, **json.load(open("../../ajustes/jarvis_settings.json", encoding="utf-8"))}
+          except FileNotFoundError:
+              S = dict(_PRED)
+          assert S["idioma"] in ("ES_ES", "EN_US", "ES_MX"), "idioma no valido"
+          assert S["sensibilidad"] in ("DET_MODE_90", "DET_MODE_95"), "sensibilidad no valida"
+          S["pantalla_apagar_seg"] = int(S["pantalla_apagar_seg"]); S["foto_ms"] = int(S["foto_ms"])
+          print("Ajustes:", S)
+
           def cambia(ruta, viejo, nuevo):
               p = pathlib.Path(ruta); s = p.read_text(encoding="utf-8")
               assert s.count(viejo) == 1, f"No se encontro en {ruta}: {viejo[:50]}"
@@ -46,7 +62,7 @@ jobs:
                           }
                           memcpy(data, body.data(), content_length);"""
           p.write_text(s[:a] + nuevo + s[b:], encoding="utf-8")
-          cambia("main/boards/lafvin-aichatbot/config.json", "CONFIG_LANGUAGE_EN_US=y", "CONFIG_LANGUAGE_ES_ES=y")
+          cambia("main/boards/lafvin-aichatbot/config.json", "CONFIG_LANGUAGE_EN_US=y", "CONFIG_LANGUAGE_" + ("ES_ES" if S["idioma"] == "ES_MX" else S["idioma"]) + "=y")
           # Sin AEC el modo de escucha es "auto stop": al terminar de responder vuelve a reposo y espera "Jarvis"
           cambia("main/boards/lafvin-aichatbot/config.json", '"CONFIG_USE_DEVICE_AEC=y",\n                ', "")
           # Herramienta "apagar": pantalla off + deep sleep; se despierta con el boton BOOT
@@ -219,10 +235,11 @@ jobs:
                       lv_image_set_scale(preview_image_, zw < zh ? zw : zh);
                   }""")
 
+
           n = 0
           for h in pathlib.Path("main/display").rglob("*.h"):
               s = h.read_text(encoding="utf-8")
-              s, k = re.subn(r"(#define\s+PREVIEW_IMAGE_DURATION_MS\s+)\d+", r"\g<1>15000", s)
+              s, k = re.subn(r"(#define\s+PREVIEW_IMAGE_DURATION_MS\s+)\d+", r"\g<1>" + str(S["foto_ms"]), s)
               if k:
                   h.write_text(s, encoding="utf-8"); n += k
           assert n >= 1, "No se encontro la duracion de la imagen"
@@ -230,21 +247,62 @@ jobs:
 
           # --- Mejoras extra ---
           # 1) Pantalla: se apaga tras 2 minutos sin interaccion y se enciende al hablarle (Jarvis sigue escuchando)
-          cambia("main/application.cc", '#include "application.h"\n', '#include "application.h"\n#include "backlight.h"\n')
-          cambia("main/application.cc", "            clock_ticks_++;\n", """            clock_ticks_++;
-                      if (clock_ticks_ == 120 && (GetDeviceState() == kDeviceStateIdle || GetDeviceState() == kDeviceStateListening)) {
-                          if (auto* luz = Board::GetInstance().GetBacklight()) luz->SetBrightness(0);
-                      }
-          """)
-          cambia("main/application.cc", "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n",
-                 "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n    if (auto* luz = Board::GetInstance().GetBacklight()) luz->RestoreBrightness();\n")
+          if S["pantalla_apagar_seg"] > 0:
+              cambia("main/application.cc", '#include "application.h"\n', '#include "application.h"\n#include "backlight.h"\n')
+              cambia("main/application.cc", "            clock_ticks_++;\n", """            clock_ticks_++;
+                          if (clock_ticks_ == """ + str(S["pantalla_apagar_seg"]) + """ && (GetDeviceState() == kDeviceStateIdle || GetDeviceState() == kDeviceStateListening)) {
+                              if (auto* luz = Board::GetInstance().GetBacklight()) luz->SetBrightness(0);
+                          }
+              """)
+              cambia("main/application.cc", "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n",
+                     "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n    if (auto* luz = Board::GetInstance().GetBacklight()) luz->RestoreBrightness();\n")
+          # 1b) Palabra "Jarvis" mas sensible (acento latino): umbral de deteccion mas bajo (DET_MODE_90 = mas facil de activar)
+          SENSIBILIDAD = S["sensibilidad"]   # opciones de menos a mas sensible: DET_MODE_95 (original), DET_MODE_90
+          cambia("main/audio/wake_words/afe_wake_word.cc", "    afe_config->aec_init = codec_->input_reference();\n",
+                 "    afe_config->aec_init = codec_->input_reference();\n    afe_config->wakenet_mode = " + SENSIBILIDAD + ";\n")
           # 2) No instalar actualizaciones automaticas del fabricante (no pisan este firmware)
-          cambia("main/application.cc", "if (ota_->HasNewVersion()) {", "if (false && ota_->HasNewVersion()) {")
+          if S["ota_off"]:
+              cambia("main/application.cc", "if (ota_->HasNewVersion()) {", "if (false && ota_->HasNewVersion()) {")
 
+
+          # 3) Servidor propio (opcional): la placa pregunta a TU servidor en vez de a xiaozhi.me
+          _u = str(S.get("servidor_ota", "")).strip()
+          if _u:
+              assert re.fullmatch(r"https?://[A-Za-z0-9._:/-]+/", _u), "servidor_ota debe ser como http://192.168.1.25:8003/xiaozhi/ota/ (termina en /)"
+              _p = pathlib.Path("main/boards/lafvin-aichatbot/config.json"); _s = _p.read_text(encoding="utf-8")
+              _s2 = re.sub(r'("CONFIG_LANGUAGE_[A-Z_]+=y")', lambda m: m.group(1) + ',\n                "CONFIG_OTA_URL=\\"' + _u + '\\""', _s, count=1)
+              assert _s2 != _s, "no pude escribir el servidor en config.json"
+              _p.write_text(_s2, encoding="utf-8")
+              print("Servidor propio:", _u)
+
+          # 4) Parlante compartido con una bocina Bluetooth mediante un modulo de relevadores (opcional)
+          _pin = int(S.get("pin_bocina", 0))
+          if _pin:
+              assert _pin in (5, 6, 7, 15, 16, 17, 18), "pin_bocina debe ser 5, 6, 7, 15, 16, 17 o 18 (pines libres de la placa)"
+              _nivel = 0 if S.get("bocina_activo_bajo", True) else 1
+              _c = """// Parlante compartido: reposo = bocina Bluetooth, Jarvis activo = salida de Jarvis (relevador)
+          static void BocinaJarvis(bool jarvis) {
+              static bool listo = false;
+              if (!listo) {
+                  gpio_config_t c = {};
+                  c.pin_bit_mask = 1ULL << @PIN@;
+                  c.mode = GPIO_MODE_OUTPUT;
+                  gpio_config(&c);
+                  listo = true;
+              }
+              gpio_set_level((gpio_num_t)@PIN@, jarvis ? @ON@ : @OFF@);
+          }
+
+          void Application::HandleStateChangedEvent() {
+          """.replace("@PIN@", str(_pin)).replace("@ON@", str(_nivel)).replace("@OFF@", str(1 - _nivel))
+              cambia("main/application.cc", "void Application::HandleStateChangedEvent() {\n", _c)
+              cambia("main/application.cc", "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n",
+                     "    DeviceState new_state = state_machine_.GetState();\n    clock_ticks_ = 0;\n    BocinaJarvis(new_state != kDeviceStateIdle && new_state != kDeviceStateUnknown);\n")
+              print("Bocina compartida en GPIO", _pin)
           FIN
           python ../cambios.py
       - name: Compilar
-        working-directory: xiaozhi-esp32-main
+        working-directory: lafvin/xiaozhi-esp32-main
         shell: bash
         run: |
           source $IDF_PATH/export.sh
@@ -252,6 +310,6 @@ jobs:
       - name: Guardar firmware
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-jarvis-mejorado
-          path: xiaozhi-esp32-main/build/xiaozhi.bin
+          name: firmware-jarvis-studio
+          path: lafvin/xiaozhi-esp32-main/build/xiaozhi.bin
           if-no-files-found: error

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis Studio</title>
+<meta name="claude:search" content="Panel de control para configurar un asistente de voz Jarvis (ESP32-S3 con firmware Xiaozhi). Se editan comandos de voz, herramientas de la PC, tiempos de pantalla, sensibilidad de la palabra de activacion y el rol de la IA, y la pagina genera los archivos de configuracion para copiar. Parecido a un configurador o panel de ajustes.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Distribucion: barra de pestanas arriba, un panel de edicion a la izquierda y la vista previa del archivo generado debajo en pantallas angostas */
+:root{
+  --bg:#f3f5f7; --panel:#ffffff; --fg:#17212b; --muted:#5b6978; --line:#d8dee5;
+  --accent:#0b6e7f; --accent-fg:#ffffff; --gold:#b87a0a; --good:#1c7c4a; --bad:#b3261e; --code:#eef2f5;
+  --f-head:"Space Grotesk","Segoe UI",system-ui,sans-serif; --f-body:"Inter","Segoe UI",system-ui,sans-serif; --f-mono:"JetBrains Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12181f; --panel:#1a232c; --fg:#e6ecf1; --muted:#9aa8b5; --line:#2c3844;
+  --accent:#45b6c8; --accent-fg:#06222a; --gold:#e3a73a; --good:#5cc88b; --bad:#ff8b80; --code:#0f151b; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12181f; --panel:#1a232c; --fg:#e6ecf1; --muted:#9aa8b5; --line:#2c3844;
+  --accent:#45b6c8; --accent-fg:#06222a; --gold:#e3a73a; --good:#5cc88b; --bad:#ff8b80; --code:#0f151b; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.5;
+  padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:980px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+h1{font-family:var(--f-head);font-size:1.7rem;margin:0;letter-spacing:-.01em}
+h1 span{color:var(--gold)}
+.sub{color:var(--muted);margin:0;font-size:.9rem}
+nav{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:18px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);font:500 .92rem var(--f-body);padding:10px 12px;cursor:pointer;white-space:nowrap}
+nav button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+nav button:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h2{font-family:var(--f-head);font-size:1.15rem;margin:0 0 4px}
+.lead{color:var(--muted);margin:0 0 14px;max-width:68ch}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+label{display:block;font-weight:500;font-size:.88rem;margin-bottom:4px}
+.hint{color:var(--muted);font-size:.82rem;margin:4px 0 0}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit;min-width:0}
+textarea{font-family:var(--f-mono);font-size:.82rem;min-height:130px;resize:vertical}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.btn{background:var(--accent);color:var(--accent-fg);border:0;border-radius:6px;padding:8px 14px;font:600 .9rem var(--f-body);cursor:pointer}
+.btn.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+.btn.small{padding:5px 10px;font-size:.82rem}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.cmd{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;background:var(--bg)}
+.cmd .wide{grid-column:1/-1}
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
+.tool{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--bg)}
+.tool input{margin-top:4px;width:18px;height:18px;accent-color:var(--accent);flex:none}
+.tool b{font-family:var(--f-mono);font-size:.82rem;font-weight:500;display:block;overflow-wrap:anywhere}
+.tool span{color:var(--muted);font-size:.84rem}
+pre{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:12px;font:400 .8rem/1.5 var(--f-mono);overflow-x:auto;margin:8px 0;white-space:pre-wrap;word-break:break-word}
+ol.pasos{padding-left:1.2rem;margin:8px 0}ol.pasos li{margin-bottom:6px}
+.tag{display:inline-block;font:500 .72rem var(--f-mono);border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:var(--muted)}
+.ok{color:var(--good)}.warn{color:var(--gold)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:no-preference){nav button{transition:color .15s}}
+</style>
+
+<div class="wrap">
+<header>
+  <h1>Jarvis <span>Studio</span></h1>
+  <p class="sub">Cambia lo que quieras, copia los archivos y listo.</p>
+</header>
+<nav role="tablist" id="tabs"></nav>
+
+<!-- 1. COMANDOS -->
+<section id="p-comandos" hidden>
+  <h2>Comandos de voz y acciones</h2>
+  <p class="lead">Cada comando es una acción que Jarvis puede hacer en tu PC cuando se lo pidas con tu voz. Solo se ejecutan los que escribas aquí; la IA no puede inventar otros.</p>
+  <div id="lista-cmds"></div>
+  <div class="row" style="margin-bottom:14px">
+    <button class="btn" id="nuevo-cmd">Agregar comando</button>
+    <select id="plantilla" aria-label="Plantilla de comando" style="width:auto">
+      <option value="">Agregar desde una plantilla…</option>
+      <option value="yt">Abrir YouTube</option><option value="gmail">Abrir Gmail</option>
+      <option value="calc">Abrir la calculadora</option><option value="desc">Abrir la carpeta Descargas</option>
+      <option value="vol">Subir el volumen</option><option value="pausa">Pausar o reanudar la música</option>
+    </select>
+  </div>
+  <div class="box"><h2>Texto para el rol de la IA</h2>
+    <p class="hint">Pégalo al final del rol de tu agente en xiaozhi.me para que Jarvis sepa cuándo usar cada comando.</p>
+    <pre id="rol-cmds"></pre><button class="btn sec small" data-copiar="rol-cmds">Copiar</button></div>
+</section>
+
+<!-- 2. PANTALLA -->
+<section id="p-pantalla" hidden>
+  <h2>Pantalla y caras</h2>
+  <p class="lead">Estos ajustes se compilan dentro del firmware de la placa.</p>
+  <div class="box grid">
+    <div><label for="apagar">Apagar pantalla tras <b id="apagar-v"></b></label>
+      <input type="range" id="apagar" min="0" max="600" step="15"><p class="hint">0 = nunca. Jarvis sigue escuchando con la pantalla apagada.</p></div>
+    <div><label for="foto">Tiempo de una foto en pantalla: <b id="foto-v"></b></label>
+      <input type="range" id="foto" min="3" max="60" step="1"><p class="hint">Segundos que se queda la imagen antes de volver a la cara.</p></div>
+  </div>
+  <div class="box"><h2>Caras y animaciones</h2>
+    <p class="lead" style="margin:0">Los temas de ojos se suben desde el generador de recursos de xiaozhi.me, no con el firmware. Ya tienes: ojos gigantes, ojos dorados, robot, led, neón, gato y otros. Dime en el chat qué estilo quieres y genero el .zip.</p></div>
+</section>
+
+<!-- 3. COMPORTAMIENTO -->
+<section id="p-comp" hidden>
+  <h2>Comportamiento</h2>
+  <p class="lead">Idioma, sensibilidad de la palabra «Jarvis» y personalidad.</p>
+  <div class="box grid">
+    <div><label for="idioma">Idioma de la placa</label>
+      <select id="idioma"><option value="ES_ES">Español</option><option value="EN_US">Inglés</option></select></div>
+    <div><label for="sens">Sensibilidad de «Jarvis»</label>
+      <select id="sens"><option value="DET_MODE_90">Alta (acepta acentos, más falsas activaciones)</option><option value="DET_MODE_95">Normal (original)</option></select></div>
+    <div><label for="ota">Actualizaciones del fabricante</label>
+      <select id="ota"><option value="1">Desactivadas (no pisan tu firmware)</option><option value="0">Activadas</option></select></div>
+  </div>
+  <div class="box"><h2>Personalidad (rol del agente)</h2>
+    <div class="grid">
+      <div><label for="p-nombre">Nombre</label><input type="text" id="p-nombre"></div>
+      <div><label for="p-saludo">Saludo</label><input type="text" id="p-saludo"></div>
+      <div><label for="p-estilo">Estilo</label><select id="p-estilo">
+        <option>claro, amable y breve</option><option>formal y profesional</option><option>divertido y bromista</option><option>serio y directo</option></select></div>
+      <div><label for="p-trato">Cómo te llama</label><input type="text" id="p-trato" placeholder="vacío = sin apodo"></div>
+    </div>
+    <pre id="rol-base"></pre><button class="btn sec small" data-copiar="rol-base">Copiar rol</button>
+    <p class="hint">Pégalo en xiaozhi.me, en el rol del agente.</p></div>
+</section>
+
+<!-- 4. HERRAMIENTAS -->
+<section id="p-tools" hidden>
+  <h2>Herramientas de la PC</h2>
+  <p class="lead">Apaga las que no quieras que Jarvis pueda usar. El cambio se aplica solo en unos segundos, sin reiniciar el programa.</p>
+  <div class="tools" id="lista-tools"></div>
+</section>
+
+<!-- 5. TELEFONO -->
+<section id="p-tel" hidden>
+  <h2>Teléfono y tablet</h2>
+  <div class="box"><p style="margin:0"><span class="tag">en preparación</span></p>
+    <p>La app para Android (control del teléfono y tablets) todavía no está lista. Se hace en una segunda etapa: un proyecto de Android que compila GitHub y se conecta con la PC por tu WiFi. Cuando esté, aparecerán aquí sus herramientas.</p></div>
+</section>
+
+<!-- 6. GENERAR -->
+<section id="p-gen" hidden>
+  <h2>Generar archivos</h2>
+  <p class="lead">Son dos archivos de texto. Esta página no puede descargarlos, así que se copian y se pegan.</p>
+  <div class="box"><h2>A. Para la PC · <span class="tag">jarvis_config.json</span></h2>
+    <ol class="pasos"><li>Copia el contenido.</li><li>Abre el Bloc de notas, pégalo y guárdalo como <b>jarvis_config.json</b> (tipo: todos los archivos) en la misma carpeta que <b>jarvis_pc.py</b>.</li><li>Listo: Jarvis lo recarga solo.</li></ol>
+    <pre id="out-pc"></pre><button class="btn" data-copiar="out-pc">Copiar archivo de la PC</button></div>
+  <div class="box"><h2>B. Para el firmware · <span class="tag">jarvis_settings.json</span></h2>
+    <ol class="pasos"><li>Copia el contenido.</li><li>En tu repositorio de GitHub: <b>Add file → Create new file</b>, nombre <b>jarvis_settings.json</b>, pega y <b>Commit</b>.</li><li>Espera el check verde de <b>Actions</b>, descarga <b>xiaozhi.bin</b> y grábalo en <b>0x20000</b> sin borrar.</li></ol>
+    <pre id="out-fw"></pre><button class="btn" data-copiar="out-fw">Copiar archivo del firmware</button></div>
+  <div class="box"><h2>Cargar un archivo que ya tienes</h2>
+    <p class="hint">Pega aquí un jarvis_config.json o jarvis_settings.json y se cargan sus valores.</p>
+    <textarea id="importar" aria-label="Pegar archivo"></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn sec" id="btn-imp">Cargar</button><span id="imp-msg" class="hint"></span></div></div>
+</section>
+</div>
+
+<script>
+const HERR = [
+ ["buscar_en_web","Buscar en internet (varias páginas y lee los resultados)"],
+ ["buscar_informacion","Buscar datos rápidos (Wikipedia)"],
+ ["buscar_noticias","Leer noticias"],
+ ["buscar_en_pagina","Buscar dentro de YouTube, Spotify u otro sitio"],
+ ["crear_documento","Crear Word, PowerPoint y Excel"],
+ ["buscar_archivo","Buscar archivos en la PC"],
+ ["leer_archivo","Leer archivos de la PC"],
+ ["reproducir_en_spotify","Reproducir en Spotify"],
+ ["controlar_spotify","Controlar Spotify"],
+ ["abrir_spotify","Abrir Spotify"],
+ ["abrir_inteligencia_artificial","Abrir ChatGPT, Claude u otras IA"],
+ ["poner_musica_pc","Poner música de YouTube en la PC"],
+ ["controlar_musica_pc","Pausa y volumen de la PC"],
+ ["ejecutar_comando","Tus comandos personalizados (pestaña Comandos)"]
+];
+const TIPOS = {url:"Abrir página web",programa:"Abrir programa o archivo",carpeta:"Abrir carpeta",tecla:"Tecla multimedia",texto:"Solo responder un texto"};
+const TECLAS = ["pausar_o_reanudar","siguiente","subir_volumen","bajar_volumen"];
+const PLANT = {
+ yt:{nombre:"abrir youtube",frases:"abre youtube, pon youtube",tipo:"url",valor:"https://www.youtube.com",respuesta:"Abrí YouTube"},
+ gmail:{nombre:"abrir gmail",frases:"abre mi correo, abre gmail",tipo:"url",valor:"https://mail.google.com",respuesta:"Abrí tu correo"},
+ calc:{nombre:"abrir calculadora",frases:"abre la calculadora",tipo:"programa",valor:"C:\\Windows\\System32\\calc.exe",respuesta:"Abrí la calculadora"},
+ desc:{nombre:"abrir descargas",frases:"abre mis descargas",tipo:"carpeta",valor:"C:\\Users\\TU_USUARIO\\Downloads",respuesta:"Abrí Descargas"},
+ vol:{nombre:"subir volumen",frases:"sube el volumen de la compu",tipo:"tecla",valor:"subir_volumen",respuesta:"Subí el volumen"},
+ pausa:{nombre:"pausar musica",frases:"pausa la música",tipo:"tecla",valor:"pausar_o_reanudar",respuesta:"Listo"}
+};
+const PRED = {comandos:[PLANT.yt,PLANT.gmail], herramientas:{}, apagar:120, foto:15, idioma:"ES_ES", sens:"DET_MODE_90", ota:"1",
+  nombre:"Jarvis", saludo:"Hola, ¿en qué puedo ayudarte?", estilo:"claro, amable y breve", trato:""};
+let E = JSON.parse(JSON.stringify(PRED));
+try{const g=localStorage.getItem("jarvis-studio"); if(g) E={...E,...JSON.parse(g)};}catch(e){}
+const $=id=>document.getElementById(id);
+const guardar=()=>{try{localStorage.setItem("jarvis-studio",JSON.stringify(E));}catch(e){}};
+
+const PESTANAS=[["comandos","Comandos de voz"],["pantalla","Pantalla"],["comp","Comportamiento"],["tools","Herramientas PC"],["tel","Teléfono"],["gen","Generar archivos"]];
+const nav=$("tabs");
+PESTANAS.forEach(([id,t])=>{const b=document.createElement("button");b.textContent=t;b.setAttribute("role","tab");b.dataset.id=id;b.onclick=()=>ir(id);nav.appendChild(b);});
+function ir(id){PESTANAS.forEach(([i])=>{$("p-"+i).hidden=i!==id;});
+  nav.querySelectorAll("button").forEach(b=>b.setAttribute("aria-selected",b.dataset.id===id));
+  try{history.replaceState(null,"","#"+id);}catch(e){} if(id==="gen")salidas();}
+
+function pintarCmds(){
+  const c=$("lista-cmds"); c.innerHTML="";
+  E.comandos.forEach((m,i)=>{
+    const d=document.createElement("div");d.className="cmd";
+    d.innerHTML=`<div><label for="c-n${i}">Nombre</label><input type="text" id="c-n${i}"></div>
+      <div><label for="c-t${i}">Qué hace</label><select id="c-t${i}">${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join("")}</select></div>
+      <div class="wide"><label for="c-f${i}">Frases con las que lo pides (separadas por coma)</label><input type="text" id="c-f${i}"></div>
+      <div class="wide"><label for="c-v${i}" id="c-vl${i}"></label><input type="text" id="c-v${i}" list="teclas"><p class="hint" id="c-h${i}"></p></div>
+      <div class="wide"><label for="c-r${i}">Lo que responde Jarvis (opcional)</label><input type="text" id="c-r${i}"></div>
+      <div class="wide"><button class="btn sec small" data-del="${i}">Eliminar</button></div>`;
+    c.appendChild(d);
+    const set=(k,id)=>{const el=$(id);el.value=m[k]||"";el.oninput=()=>{m[k]=el.value;guardar();rol();};};
+    set("nombre","c-n"+i);set("frases","c-f"+i);set("valor","c-v"+i);set("respuesta","c-r"+i);
+    const t=$("c-t"+i);t.value=m.tipo;t.onchange=()=>{m.tipo=t.value;guardar();etq(i,m);rol();};etq(i,m);
+  });
+  c.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{E.comandos.splice(+b.dataset.del,1);guardar();pintarCmds();rol();});
+  if(!$("teclas")){const dl=document.createElement("datalist");dl.id="teclas";dl.innerHTML=TECLAS.map(t=>`<option value="${t}">`).join("");document.body.appendChild(dl);}
+  rol();
+}
+function etq(i,m){const t=m.tipo;
+  $("c-vl"+i).textContent={url:"Dirección (https://…)",programa:"Ruta completa del programa o archivo",carpeta:"Ruta completa de la carpeta",tecla:"Tecla",texto:"Texto que dirá"}[t];
+  $("c-h"+i).textContent={url:"Ejemplo: https://www.youtube.com",programa:"Ejemplo: C:\\Windows\\System32\\calc.exe",carpeta:"Ejemplo: C:\\Users\\TuUsuario\\Downloads",tecla:"Opciones: "+TECLAS.join(", "),texto:""}[t];}
+function limpios(){return E.comandos.filter(c=>c.nombre&&c.nombre.trim()).map(c=>({nombre:c.nombre.trim(),frases:(c.frases||"").trim(),tipo:c.tipo,valor:(c.valor||"").trim(),respuesta:(c.respuesta||"").trim()}));}
+function rol(){const L=limpios();
+  $("rol-cmds").textContent=L.length?"Tienes comandos personalizados para la computadora. Cuando el usuario diga algo parecido a estas frases, usa la herramienta ejecutar_comando con el nombre exacto:\n"+L.map(c=>`- ${c.nombre}: ${c.frases||c.nombre}`).join("\n"):"(Aún no hay comandos.)";}
+$("nuevo-cmd").onclick=()=>{E.comandos.push({nombre:"",frases:"",tipo:"url",valor:"",respuesta:""});guardar();pintarCmds();};
+$("plantilla").onchange=e=>{if(e.target.value){E.comandos.push({...PLANT[e.target.value]});e.target.value="";guardar();pintarCmds();}};
+
+function pintarTools(){const c=$("lista-tools");c.innerHTML="";
+  HERR.forEach(([n,d])=>{const l=document.createElement("label");l.className="tool";
+    l.innerHTML=`<input type="checkbox" ${E.herramientas[n]===false?"":"checked"}><div><b>${n}</b><span>${d}</span></div>`;
+    l.querySelector("input").onchange=ev=>{if(ev.target.checked)delete E.herramientas[n];else E.herramientas[n]=false;guardar();};c.appendChild(l);});}
+
+function mm(s){return s===0?"nunca":(s<60?s+" s":(s/60).toFixed(s%60?1:0).replace(".",",")+" min");}
+function ajustes(){
+  $("apagar").value=E.apagar;$("foto").value=E.foto;$("idioma").value=E.idioma;$("sens").value=E.sens;$("ota").value=E.ota;
+  $("p-nombre").value=E.nombre;$("p-saludo").value=E.saludo;$("p-estilo").value=E.estilo;$("p-trato").value=E.trato;
+  const v=()=>{$("apagar-v").textContent=mm(+E.apagar);$("foto-v").textContent=E.foto+" s";rolBase();};
+  [["apagar","apagar",1],["foto","foto",1],["idioma","idioma"],["sens","sens"],["ota","ota"],["p-nombre","nombre"],["p-saludo","saludo"],["p-estilo","estilo"],["p-trato","trato"]].forEach(([id,k,num])=>{
+    $(id).oninput=()=>{E[k]=num?+$(id).value:$(id).value;guardar();v();};});v();}
+function rolBase(){const t=E.trato.trim();
+  $("rol-base").textContent=`Eres ${E.nombre||"Jarvis"}, un asistente de voz en español latino. Tu estilo es ${E.estilo}.
+Cuando te activen, saluda diciendo: "${E.saludo}".
+${t?`Llama al usuario "${t}".`:"No uses apodos para el usuario."}
+Responde en frases cortas porque tus respuestas se escuchan en voz alta. No uses emojis ni listas.
+Si te piden algo en la computadora (documentos, archivos, música, búsquedas), usa tus herramientas y nunca digas que no puedes. Si una herramienta falla, dilo con sencillez.`;}
+
+function salidas(){
+  const pc={version:1,herramientas:E.herramientas,comandos:limpios()};
+  const fw={idioma:E.idioma,pantalla_apagar_seg:+E.apagar,sensibilidad:E.sens,foto_ms:E.foto*1000,ota_off:E.ota==="1"};
+  $("out-pc").textContent=JSON.stringify(pc,null,2);$("out-fw").textContent=JSON.stringify(fw,null,2);}
+document.addEventListener("click",ev=>{const b=ev.target.closest("[data-copiar]");if(!b)return;
+  const pre=$(b.dataset.copiar),txt=pre.textContent,old=b.textContent;
+  const ok=()=>{b.textContent="Copiado";setTimeout(()=>b.textContent=old,1500);};
+  const sel=()=>{const r=document.createRange();r.selectNodeContents(pre);const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent="Seleccionado: usa Ctrl+C";setTimeout(()=>b.textContent=old,2500);};
+  try{navigator.clipboard.writeText(txt).then(ok,sel);}catch(e){sel();}});
+$("btn-imp").onclick=()=>{const m=$("imp-msg");try{const j=JSON.parse($("importar").value);let n=0;
+  if(Array.isArray(j.comandos)){E.comandos=j.comandos.map(c=>({nombre:c.nombre||"",frases:c.frases||"",tipo:c.tipo||"url",valor:c.valor||"",respuesta:c.respuesta||""}));n++;}
+  if(j.herramientas&&typeof j.herramientas==="object"){E.herramientas=j.herramientas;n++;}
+  if("pantalla_apagar_seg" in j){E.apagar=+j.pantalla_apagar_seg;n++;}
+  if("foto_ms" in j){E.foto=Math.round(+j.foto_ms/1000);n++;}
+  if(j.idioma){E.idioma=j.idioma;n++;} if(j.sensibilidad){E.sens=j.sensibilidad;n++;} if("ota_off" in j){E.ota=j.ota_off?"1":"0";n++;}
+  guardar();pintarCmds();pintarTools();ajustes();salidas();m.textContent=n?"Cargado.":"No encontré valores conocidos.";m.className="hint "+(n?"ok":"warn");}
+  catch(e){m.textContent="Eso no es un JSON válido.";m.className="hint warn";}};
+
+pintarCmds();pintarTools();ajustes();
+const h=(location.hash||"").slice(1);ir(PESTANAS.some(p=>p[0]===h)?h:"comandos");
+</script>
+
+</html>
